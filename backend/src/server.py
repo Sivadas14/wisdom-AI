@@ -397,7 +397,7 @@ def get_app() -> FastAPI:
             page = await client.models.list(limit=50)
             return {
                 "configured_model": os.getenv(
-                    "ASAM_ANTHROPIC_MODEL", "claude-haiku-4-5-20251001"
+                    "ASAM_ANTHROPIC_MODEL", "claude-haiku-5-5"
                 ),
                 "available": [m.id for m in page.data],
             }
