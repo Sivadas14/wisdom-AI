@@ -14,7 +14,7 @@ Last updated: 13 August 2026
 | Frontend | React + Vite SPA, built in Docker stage 1, served from `src/ui` |
 | Backend | FastAPI, uvicorn `--factory` (`src.server:get_app`) |
 | Database | PostgreSQL + `pgvector` (Supabase) |
-| Chat LLM | Anthropic `claude-haiku-4-5-20251001` via official `anthropic` SDK |
+| Chat LLM | Anthropic `claude-haiku-5-5` via official `anthropic` SDK (effort `low`) |
 | Embeddings | OpenAI `text-embedding-3-small` (1536-dim) via official `openai` SDK |
 | Hosting | AWS App Runner (`us-east-1`), image in ECR |
 | CI/CD | GitHub Actions → ECR → App Runner |
@@ -31,7 +31,9 @@ environment variable is prefixed `ASAM_`.
 | `ASAM_ANTHROPIC_TOKEN` | **Chat.** Anthropic key (`sk-ant-…`) | Preferred; takes precedence over the legacy var |
 | `ASAM_OPENAI_TOKEN` | **Embeddings.** OpenAI key (`sk-proj…`/`sk-…`) | Historical name — it fed the old TuneAPI proxy |
 | `ASAM_EMBEDDING_TOKEN` | Optional explicit OpenAI embedding key | Overrides the above for embeddings only |
-| `ASAM_ANTHROPIC_MODEL` | Override chat model ID | Default `claude-haiku-4-5-20251001` |
+| `ASAM_ANTHROPIC_MODEL` | Override chat model ID | Default `claude-haiku-5-5`. Set `claude-haiku-4-5-20251001` to roll back |
+| `ASAM_ANTHROPIC_EFFORT` | How much the model thinks before answering | Default `low`; `medium` or `high` for deeper answers. Ignored by 4.x models |
+| `ASAM_THINKING_HEADROOM` | Extra output tokens allowed for thinking | Default `2048`, added to each call's `max_tokens` on current models |
 | `ASAM_RAG_MAX_DISTANCE` | Relevance cutoff, cosine distance | Default `0.65` |
 | `ASAM_RAG_MAX_CHUNKS` | Passages retrieved per query | Default `10` |
 | `ASAM_DB_URL` | Postgres async URL | |
@@ -174,8 +176,8 @@ serves no speech, image or embedding API.
 
 | Feature | Text / reasoning | Media |
 |---|---|---|
-| Chat answers | Anthropic `claude-haiku-4-5` | — |
-| Meditation script (audio, video) | Anthropic `claude-haiku-4-5` | OpenAI `gpt-4o-mini-tts` |
+| Chat answers | Anthropic `claude-haiku-5-5` | — |
+| Meditation script (audio, video) | Anthropic `claude-haiku-5-5` | OpenAI `gpt-4o-mini-tts` |
 | Video meditation | Anthropic (script) | OpenAI TTS + `gpt-image-1` frames, assembled with ffmpeg |
 | Contemplation card | Anthropic (quote + image prompt) | OpenAI `gpt-image-1` |
 | RAG retrieval | — | OpenAI `text-embedding-3-small` |

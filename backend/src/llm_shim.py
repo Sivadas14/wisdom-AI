@@ -1,6 +1,7 @@
 """
 llm_shim.py — Replaces tuneapi (tt / ta / tu namespaces) entirely.
 Deployed: 2026-08-13 — includes SimplerTimes and OpenAI→Anthropic model ID map.
+Updated: 2026-12-12 — default chat model Claude Haiku 5.5, with effort and thinking room.
 
 Uses only:
   - anthropic  (official SDK, direct API calls)
@@ -28,7 +29,42 @@ from pydantic import BaseModel, Field
 # otherwise swallow into a generic "something went wrong" for the seeker.
 import os as _os
 
-_DEFAULT_MODEL = _os.getenv("ASAM_ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
+_DEFAULT_MODEL = _os.getenv("ASAM_ANTHROPIC_MODEL", "claude-haiku-5-5")
+
+# How hard the model thinks before it answers. Claude Haiku 5.5 and the other
+# current models take an effort level (low / medium / high / xhigh / max); the
+# 4.x models reject it. "low" suits chat: it keeps answers fast and cheap, and
+# can be raised without a redeploy by setting ASAM_ANTHROPIC_EFFORT.
+_EFFORT = _os.getenv("ASAM_ANTHROPIC_EFFORT", "low").strip().lower()
+
+# Current models think before they answer, and that thinking counts toward
+# max_tokens. Callers size max_tokens for the answer alone (16 for a health
+# ping, 1500 for a chat reply), so add room for the thinking on top. Unused
+# room costs nothing.
+_THINKING_HEADROOM = int(_os.getenv("ASAM_THINKING_HEADROOM", "2048"))
+
+# Model families that take `output_config.effort` and think by default.
+# Anything else (for example claude-haiku-4-5 set as a rollback) is called
+# exactly as before.
+_EFFORT_MODEL_PREFIXES = (
+    "claude-haiku-5",
+    "claude-sonnet-5",
+    "claude-opus-5",
+    "claude-fable-",
+    "claude-mythos-",
+)
+
+
+def _uses_effort(model_id: str) -> bool:
+    return (model_id or "").startswith(_EFFORT_MODEL_PREFIXES)
+
+
+# Shown to the seeker when the model declines a request. A decline comes back
+# as a normal response with stop_reason "refusal" and may carry no text.
+_REFUSAL_REPLY = (
+    "I'm not able to answer that here. Could you ask it in another way, "
+    "perhaps from the side of Sri Ramana's teaching on self-inquiry?"
+)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -350,6 +386,14 @@ class AnthropicModel(ModelInterface):
     ) -> LLMResponse:
         system_prompt, messages = thread.to_anthropic()
 
+        # Current models reject a conversation that ends with an assistant
+        # turn (a "prefill"). Close it with a short user turn instead.
+        if messages and messages[-1]["role"] == "assistant":
+            logging.getLogger("app").warning(
+                "llm_shim: thread ended with an assistant turn; adding a user turn"
+            )
+            messages.append({"role": "user", "content": "Please continue."})
+
         kwargs: dict = dict(
             model      = self.model_id,
             max_tokens = max_tokens,
@@ -357,8 +401,20 @@ class AnthropicModel(ModelInterface):
         )
         if system_prompt:
             kwargs["system"] = system_prompt
+        if _uses_effort(self.model_id):
+            kwargs["max_tokens"] = max_tokens + _THINKING_HEADROOM
+            if _EFFORT in ("low", "medium", "high", "xhigh", "max"):
+                kwargs["output_config"] = {"effort": _EFFORT}
 
         response = await self._client.messages.create(**kwargs)
+
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "refusal":
+            logging.getLogger("app").warning(
+                "llm_shim: model declined the request (%s)",
+                getattr(getattr(response, "stop_details", None), "category", "unknown"),
+            )
+            return LLMResponse(content=_REFUSAL_REPLY)
 
         # Anthropic returns a list of content blocks; concatenate every text
         # block rather than assuming block 0 exists and is text. A response
@@ -368,6 +424,11 @@ class AnthropicModel(ModelInterface):
             b.text for b in (response.content or [])
             if getattr(b, "type", None) == "text" and getattr(b, "text", None)
         ]
+        if not parts and stop_reason == "max_tokens":
+            logging.getLogger("app").warning(
+                "llm_shim: reply ran out of tokens before any text "
+                "(model=%s, max_tokens=%s)", self.model_id, kwargs["max_tokens"],
+            )
         return LLMResponse(content="".join(parts))
 
     async def embedding_async(
